@@ -23,14 +23,34 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          accept-android-sdk-licenses: false
+      - name: Configure Android SDK
+        run: |
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "/usr/local/lib/android/sdk/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Find SDK Manager
+        run: |
+          SDKMANAGER="$(find /usr/local/lib/android/sdk/cmdline-tools -type f -name sdkmanager | sort -V | tail -n 1)"
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "错误：找不到 sdkmanager"
+            exit 1
+          fi
+
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          echo "找到 SDK Manager：$SDKMANAGER"
 
       - name: Accept Android SDK licenses
         run: |
-          python3 -c "import subprocess; p=subprocess.run(['sdkmanager','--licenses'], input='y\n'*100, text=True); raise SystemExit(p.returncode)"
+          python3 -c "import subprocess; p=subprocess.run(['bash','-c','yes | \"$SDKMANAGER\" --licenses'], text=True); raise SystemExit(p.returncode)"
+
+      - name: Install Android SDK packages
+        run: |
+          "$SDKMANAGER" --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -55,14 +75,13 @@ jobs:
           SETTINGS_FILE="$(find source -type f \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)"
 
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "错误：没有找到 settings.gradle 或 settings.gradle.kts"
-            find source -maxdepth 4 -type f
+            echo "错误：没有找到 Gradle 项目配置"
+            find source -maxdepth 5 -type f
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
           echo "项目目录：$PROJECT_DIR"
 
       - name: Build Debug APK
